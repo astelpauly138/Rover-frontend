@@ -1,0 +1,19 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(npm create:*)",
+      "Bash(npx --yes create-vite@latest . --template react-ts --overwrite)",
+      "Bash(npm install:*)",
+      "mcp__Claude_Preview__preview_start",
+      "Bash(npx tsc:*)",
+      "Bash(npx vite:*)",
+      "Bash(node -e ':*)",
+      "Read(//d/PROJECTS/DXB-ROVER/assets/**)",
+      "Read(//d/PROJECTS/DXB-ROVER/**)",
+      "Bash(node -e ' *)",
+      "Bash(touch .env.local)",
+      "Bash(cp /tmp/test-env .env.local)",
+      "Bash(npm run *)"
+    ]
+  }
+}

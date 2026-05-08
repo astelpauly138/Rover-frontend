@@ -1,0 +1,42 @@
+[
+  {
+    "category": "HMI Displays Panel PCs",
+    "products": 1250,
+    "status": "done"
+  },
+  {
+    "category": "Industrial Box PCs",
+    "products": 1156,
+    "status": "done"
+  },
+  {
+    "category": "PLCs",
+    "products": 1131,
+    "status": "done"
+  },
+  {
+    "category": "Rack Mount Server PCs",
+    "products": 629,
+    "status": "done"
+  },
+  {
+    "category": "IO Modules",
+    "products": 497,
+    "status": "done"
+  },
+  {
+    "category": "Variable Frequency Drives",
+    "products": 1250,
+    "status": "done"
+  },
+  {
+    "category": "Servo Motors",
+    "products": 1250,
+    "status": "done"
+  },
+  {
+    "category": "Motor Drives",
+    "products": 1250,
+    "status": "done"
+  }
+]
