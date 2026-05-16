@@ -30,5 +30,6 @@ export function useNews() {
   return useQuery({
     queryKey: queryKeys.news.list(),
     queryFn: fetchNews,
+    staleTime: 5 * 60_000,
   });
 }

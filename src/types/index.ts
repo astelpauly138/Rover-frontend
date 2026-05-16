@@ -18,21 +18,21 @@ export interface TechSpec {
   value: string;
 }
 
-export type ProductLifecycle = 'active' | 'end-of-life' | 'discontinued';
+export type ProductLifecycle = 'active' | 'end-of-life' | 'discontinued' | 'unknown';
 
 export interface Product {
   id: string;
   name: string;
   partNumber: string;
+  /** manufacturer_id from the products table. */
   vendor: string;
   category: string;
   description: string;
   specs: TechSpec[];
   inStock: boolean;
-  tags: string[];
-  /** Price in the source currency (AED for Beckhoff). Optional — omit when unavailable. */
+  /** Price in the source currency. Optional — omit when unavailable. */
   price?: number;
-  /** ISO currency code matching `price`. Defaults to USD if omitted. */
+  /** ISO currency code matching `price`. */
   priceCurrency?: 'USD' | 'EUR' | 'AED';
   lifecycle: ProductLifecycle;
 }

@@ -1,106 +1,74 @@
-import { useState, useRef, useEffect } from 'react';
-import { Search, ArrowRight, Loader2, Sparkles, AlertCircle, X, ChevronRight } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { Search, ArrowRight, Loader2, Sparkles, ChevronRight } from 'lucide-react';
 import { glassCardStyle } from '../../styles/glass';
 import { useTheme } from '../../context/ThemeContext';
-import type { BOMItem } from '../../data/retrofit';
+import {
+  useRetrofitSuggestions,
+  type RetrofitSuggestion,
+} from '../../hooks/use-retrofit-suggestions';
 import { LifecycleBadge } from './LifecycleBadge';
-
-// BOM items are now user-uploaded and persisted in Supabase via `useBomItems`.
-// Until that flow exists, PartLookup operates over an empty list — UI stays
-// functional but the search will surface no matches.
-const mockBOMData: BOMItem[] = [];
+import type { LifecycleStatus } from '../../data/retrofit';
 
 interface PartLookupProps {
-  onPartFound: (item: BOMItem) => void;
-  onPartMissing: (query: string) => void;
+  /** Submit a free-text query (raw input or selected suggestion). */
+  onSubmit: (query: string) => void;
+  /** True while the parent is awaiting /retrofit. Disables the input. */
+  isAnalyzing: boolean;
+  /** Hard-disable (e.g. backend not connected). */
+  disabled?: boolean;
 }
 
-export function PartLookup({ onPartFound, onPartMissing }: PartLookupProps) {
+function asLifecycleStatus(lc: string): LifecycleStatus {
+  return lc === 'active' || lc === 'end-of-life' || lc === 'discontinued' ? lc : 'active';
+}
+
+export function PartLookup({ onSubmit, isAnalyzing, disabled = false }: PartLookupProps) {
   const [query, setQuery] = useState('');
-  const [analyzing, setAnalyzing] = useState(false);
-  const [notFound, setNotFound] = useState<string | null>(null);
-  const [showSuggestions, setShowSuggestions] = useState(false);
-  const wrapperRef = useRef<HTMLFormElement>(null);
+  const [showDropdown, setShowDropdown] = useState(false);
+  const formRef = useRef<HTMLFormElement>(null);
 
   const { theme } = useTheme();
+  const trimmed = query.trim();
+  const inert = isAnalyzing || disabled;
 
   const dropdownStyle: React.CSSProperties = {
     background: theme === 'dark' ? '#1f1f1f' : '#ffffff',
     border: `1px solid ${theme === 'dark' ? 'rgba(255,255,255,0.1)' : 'rgba(0,0,0,0.08)'}`,
-    boxShadow: theme === 'dark' ? '0 8px 24px rgba(0, 0, 0, 0.5)' : '0 8px 24px rgba(0, 0, 0, 0.12)',
+    boxShadow:
+      theme === 'dark' ? '0 8px 24px rgba(0, 0, 0, 0.5)' : '0 8px 24px rgba(0, 0, 0, 0.12)',
   };
 
-  const trimmed = query.trim().toLowerCase();
-  const suggestions =
-    trimmed.length >= 2
-      ? mockBOMData
-          .filter(
-            (item) =>
-              item.originalPartNumber.toLowerCase().includes(trimmed) ||
-              item.originalName.toLowerCase().includes(trimmed) ||
-              item.manufacturer.toLowerCase().includes(trimmed),
-          )
-          .slice(0, 5)
-      : [];
+  const suggestionsQuery = useRetrofitSuggestions(query);
+  const suggestions: RetrofitSuggestion[] = suggestionsQuery.data ?? [];
 
   useEffect(() => {
     const handleClickOutside = (e: MouseEvent) => {
-      if (wrapperRef.current && !wrapperRef.current.contains(e.target as Node)) {
-        setShowSuggestions(false);
+      if (formRef.current && !formRef.current.contains(e.target as Node)) {
+        setShowDropdown(false);
       }
     };
     document.addEventListener('mousedown', handleClickOutside);
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, []);
 
-  const executeAnalysis = (item: BOMItem) => {
-    setAnalyzing(true);
-    setShowSuggestions(false);
-    // Simulate Rover running the analysis pipeline (3s for mock data)
-    setTimeout(() => {
-      setAnalyzing(false);
-      onPartFound(item);
-    }, 3000);
+  const submit = (text: string) => {
+    if (!text || inert) return;
+    onSubmit(text);
+    setQuery('');
+    setShowDropdown(false);
   };
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!trimmed || analyzing) return;
-
-    // Exact match first
-    const exact = mockBOMData.find(
-      (i) =>
-        i.originalPartNumber.toLowerCase() === trimmed ||
-        i.recommendedPartNumber?.toLowerCase() === trimmed,
-    );
-    if (exact) {
-      executeAnalysis(exact);
-      return;
-    }
-
-    // Partial match — take the top suggestion
-    if (suggestions.length > 0) {
-      executeAnalysis(suggestions[0]!);
-      return;
-    }
-
-    // Nothing matched
-    setNotFound(query.trim());
-    onPartMissing(query.trim());
+    submit(trimmed);
   };
 
-  const handleSelect = (item: BOMItem) => {
-    // Just populate the input — don't auto-analyze
-    setQuery(item.originalPartNumber);
-    setShowSuggestions(false);
-    setNotFound(null);
+  const handleSelect = (s: RetrofitSuggestion) => {
+    submit(s.manufacturer_part_number);
   };
 
-  const handleInputChange = (val: string) => {
-    setQuery(val);
-    setNotFound(null);
-    setShowSuggestions(val.trim().length >= 2);
-  };
+  const dropdownVisible =
+    showDropdown && trimmed.length >= 2 && !isAnalyzing && !disabled;
 
   return (
     <div className="rounded-2xl relative z-20" style={glassCardStyle}>
@@ -112,10 +80,11 @@ export function PartLookup({ onPartFound, onPartMissing }: PartLookupProps) {
           </h3>
         </div>
         <p className="text-[11px] mb-3" style={{ color: 'var(--rover-text-tertiary)' }}>
-          Enter a model number or product name — Rover will check lifecycle status, find replacements, and calculate ROI instantly.
+          Start typing a part number — pick a product from the suggestions and Rover will compare
+          it against the closest replacement.
         </p>
 
-        <form onSubmit={handleSubmit} className="relative" ref={wrapperRef}>
+        <form onSubmit={handleSubmit} className="relative" ref={formRef}>
           <div
             className="relative"
             style={{
@@ -132,19 +101,22 @@ export function PartLookup({ onPartFound, onPartMissing }: PartLookupProps) {
             <input
               type="text"
               value={query}
-              onChange={(e) => handleInputChange(e.target.value)}
-              onFocus={() => trimmed.length >= 2 && setShowSuggestions(true)}
-              placeholder="e.g. 6ES7 315-2AG10-0AB0 or SIMATIC S7-300"
-              disabled={analyzing}
+              onChange={(e) => {
+                setQuery(e.target.value);
+                setShowDropdown(true);
+              }}
+              onFocus={() => trimmed.length >= 2 && setShowDropdown(true)}
+              placeholder='e.g. "EP9224-2037" or "KL1124"'
+              disabled={inert}
               className="w-full pl-10 pr-28 py-2.5 bg-transparent rounded-xl text-[13px] focus:outline-none disabled:opacity-60"
               style={{ color: 'var(--rover-text)' }}
             />
             <button
               type="submit"
-              disabled={!trimmed || analyzing}
+              disabled={!trimmed || inert}
               className="absolute right-1.5 top-1/2 -translate-y-1/2 inline-flex items-center gap-1.5 px-3 py-1.5 bg-rover-accent hover:bg-rover-accent-hover text-white rounded-lg transition-colors text-[12px] font-medium disabled:opacity-40 disabled:cursor-not-allowed"
             >
-              {analyzing ? (
+              {isAnalyzing ? (
                 <>
                   <Loader2 size={12} className="animate-spin" />
                   Analyzing
@@ -158,35 +130,43 @@ export function PartLookup({ onPartFound, onPartMissing }: PartLookupProps) {
             </button>
           </div>
 
-          {/* Suggestions dropdown */}
-          {showSuggestions && suggestions.length > 0 && !analyzing && (
+          {dropdownVisible && (
             <div
               className="absolute top-full mt-1.5 w-full rounded-xl overflow-hidden z-50"
               style={dropdownStyle}
             >
-              {suggestions.map((item) => (
+              {suggestionsQuery.isFetching && suggestions.length === 0 && (
+                <div
+                  className="px-4 py-3 text-[12px] text-center"
+                  style={{ color: 'var(--rover-text-tertiary)' }}
+                >
+                  Searching catalog…
+                </div>
+              )}
+
+              {suggestions.map((s) => (
                 <button
-                  key={item.id}
+                  key={s.id}
                   type="button"
-                  onClick={() => handleSelect(item)}
+                  onClick={() => handleSelect(s)}
                   className="w-full flex items-center justify-between px-4 py-2.5 text-left transition-colors hover:bg-white/[0.04]"
                   style={{ borderBottom: '1px solid var(--rover-glass-border)' }}
                 >
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-2">
                       <span
-                        className="text-[12px] font-mono"
+                        className="text-[12px] font-mono font-semibold"
                         style={{ color: 'var(--rover-text)' }}
                       >
-                        {item.originalPartNumber}
+                        {s.manufacturer_part_number}
                       </span>
-                      <LifecycleBadge status={item.lifecycle} />
+                      <LifecycleBadge status={asLifecycleStatus(s.lifecycle)} />
                     </div>
                     <p
                       className="text-[11px] mt-0.5 truncate"
                       style={{ color: 'var(--rover-text-tertiary)' }}
                     >
-                      {item.originalName} · {item.manufacturer}
+                      {s.name}
                     </p>
                   </div>
                   <ChevronRight
@@ -196,61 +176,19 @@ export function PartLookup({ onPartFound, onPartMissing }: PartLookupProps) {
                   />
                 </button>
               ))}
-            </div>
-          )}
 
-          {/* Empty-dropdown (no matches while typing) */}
-          {showSuggestions &&
-            trimmed.length >= 2 &&
-            suggestions.length === 0 &&
-            !analyzing && (
-              <div
-                className="absolute top-full mt-1.5 w-full rounded-xl overflow-hidden z-50 px-4 py-3"
-                style={dropdownStyle}
-              >
-                <p
-                  className="text-[12px] text-center"
+              {!suggestionsQuery.isFetching && suggestions.length === 0 && (
+                <div
+                  className="px-4 py-3 text-[12px] text-center"
                   style={{ color: 'var(--rover-text-tertiary)' }}
                 >
-                  No matching parts. Press Analyze to check our full catalog.
-                </p>
-              </div>
-            )}
+                  No matches yet — press Analyze to send the raw query.
+                </div>
+              )}
+            </div>
+          )}
         </form>
 
-        {/* Analyzing progress */}
-        {analyzing && (
-          <div className="mt-3 flex items-center gap-2 text-[11px]" style={{ color: 'var(--rover-text-secondary)' }}>
-            <Loader2 size={11} className="animate-spin text-rover-accent" />
-            <span>Rover is checking lifecycle status, compatibility, and ROI metrics...</span>
-          </div>
-        )}
-
-        {/* Not found message */}
-        {notFound && !analyzing && (
-          <div className="mt-3 flex items-start justify-between gap-3 px-3 py-2.5 rounded-xl bg-red-400/10">
-            <div className="flex items-start gap-2">
-              <AlertCircle size={13} className="text-red-400 shrink-0 mt-0.5" />
-              <div>
-                <p className="text-[12px] font-medium text-red-400">
-                  Part not in our database
-                </p>
-                <p className="text-[11px] mt-0.5" style={{ color: 'var(--rover-text-tertiary)' }}>
-                  "{notFound}" wasn't found. Try uploading a BOM file below or adjust your query.
-                </p>
-              </div>
-            </div>
-            <button
-              onClick={() => {
-                setNotFound(null);
-                setQuery('');
-              }}
-              className="text-red-400 hover:text-red-300 shrink-0"
-            >
-              <X size={13} />
-            </button>
-          </div>
-        )}
       </div>
     </div>
   );

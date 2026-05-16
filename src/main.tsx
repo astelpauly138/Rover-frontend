@@ -5,7 +5,12 @@ import './index.css';
 import { ThemeProvider } from './context/ThemeContext';
 import { CurrencyProvider } from './context/CurrencyContext';
 import { AuthProvider } from './context/AuthContext';
+import { installApiFallback } from './lib/apiFallback';
 import App from './App';
+
+// Patches window.fetch so requests to VITE_API_URL transparently retry
+// against VITE_API_URL_FALLBACK on network error. No-op if no fallback set.
+installApiFallback();
 
 const queryClient = new QueryClient({
   defaultOptions: {

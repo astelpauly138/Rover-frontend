@@ -1,146 +1,211 @@
-import { useState, useMemo } from 'react';
-import { Wrench } from 'lucide-react';
-import { computeReadiness, type BOMItem } from '../../data/retrofit';
-
-// User-uploaded BOM items live in Supabase (`bom_items` table), keyed to
-// `auth.uid()`. Until the upload flow is wired, this list stays empty.
-const mockBOMData: BOMItem[] = [];
+import { useMemo } from 'react';
+import { useNavigate, useParams } from 'react-router-dom';
+import { Wrench, Plus, AlertCircle, MessageSquare } from 'lucide-react';
 import { PartLookup } from './PartLookup';
 import { BOMUpload } from './BOMUpload';
-import { BOMReviewTable } from './BOMReviewTable';
-import { ComparisonCard } from './ComparisonCard';
-import { ReadinessScore } from './ReadinessScore';
-import { WiringComparisonTable } from './WiringComparisonTable';
-import { ROIMetrics } from './ROIMetrics';
-import { EngineerNote } from './EngineerNote';
-import { RetrofitChatBubble } from './RetrofitChatBubble';
 import { LogicConverterComingSoon } from './LogicConverterComingSoon';
+import { RetrofitChatBubble } from './RetrofitChatBubble';
+import { RetrofitAnalysis } from './RetrofitAnalysis';
+import { RetrofitProgress } from './RetrofitProgress';
+import {
+  useRetrofitSend,
+  useRetrofitSessions,
+  useRetrofitTurns,
+  type RetrofitSessionSummary,
+} from '../../hooks/use-retrofit';
 
 export function RetrofitStudio() {
-  const [uploaded, setUploaded] = useState(false);
-  const [selectedItemId, setSelectedItemId] = useState<string | null>(null);
-  const [singlePartMode, setSinglePartMode] = useState(false);
+  const { sessionId } = useParams<{ sessionId: string }>();
+  const navigate = useNavigate();
 
-  const handleUploadComplete = () => {
-    setUploaded(true);
-    setSinglePartMode(false);
-    const firstDiscontinued = mockBOMData.find(
-      (i) => i.lifecycle === 'discontinued' && i.recommendedPartNumber,
-    );
-    if (firstDiscontinued) setSelectedItemId(firstDiscontinued.id);
+  const sessionsQuery = useRetrofitSessions();
+  const turnsQuery = useRetrofitTurns(sessionId ?? null);
+  const { send, isSending, error, turns, liveTitle, reset } = useRetrofitSend({
+    sessionId: sessionId ?? null,
+  });
+
+  const sessions = sessionsQuery.data ?? [];
+  const persistedTurns = turnsQuery.turns;
+  const currentSession = sessions.find((s) => s.session_id === sessionId);
+  const headerTitle = currentSession?.title ?? liveTitle ?? null;
+
+  // Dedupe persisted turns whose query AND answer match a live turn — the
+  // first /retrofit fetch on a brand-new session captures the just-sent row.
+  const visiblePersisted = useMemo(() => {
+    if (turns.length === 0) return persistedTurns;
+    const liveSet = new Set(turns.map((t) => `${t.query}|${t.answer}`));
+    return persistedTurns.filter((p) => !liveSet.has(`${p.query}|${p.answer}`));
+  }, [persistedTurns, turns]);
+
+  const hasActiveSession =
+    Boolean(sessionId) || turns.length > 0 || visiblePersisted.length > 0;
+
+  const handleSubmit = async (text: string) => {
+    const result = await send(text);
+    if (result && !sessionId) {
+      navigate(`/retrofit/${result.session_id}`, { replace: true });
+    }
   };
 
-  const handlePartFound = (item: BOMItem) => {
-    setSinglePartMode(true);
-    setSelectedItemId(item.id);
-    // Collapse the batch table when using single-part mode so focus stays on the analysis
-    setUploaded(false);
+  const handleNewAnalysis = () => {
+    reset();
+    navigate('/retrofit');
   };
-
-  const handlePartMissing = () => {
-    // Keep current state; the PartLookup shows its own not-found message.
-  };
-
-  const selectedItem = useMemo(
-    () => mockBOMData.find((i) => i.id === selectedItemId) ?? null,
-    [selectedItemId],
-  );
-
-  const readiness = useMemo(
-    () => (selectedItem ? computeReadiness(selectedItem) : null),
-    [selectedItem],
-  );
-
-  const showAnalysis =
-    selectedItem && selectedItem.newPhysical && selectedItem.roi && selectedItem.engineerNote;
 
   return (
     <div className="px-6 py-3">
-      {/* Page Header */}
+      {/* Header */}
       <div className="flex items-center justify-between mb-4">
-        <div className="flex items-center gap-3">
-          <div className="w-9 h-9 rounded-xl bg-rover-accent/10 flex items-center justify-center">
+        <div className="flex items-center gap-3 min-w-0">
+          <div className="w-9 h-9 rounded-xl bg-rover-accent/10 flex items-center justify-center shrink-0">
             <Wrench size={17} className="text-rover-accent" />
           </div>
-          <div>
-            <h1 className="text-[18px] font-semibold tracking-tight" style={{ color: 'var(--rover-text)' }}>
+          <div className="min-w-0">
+            <h1
+              className="text-[18px] font-semibold tracking-tight truncate"
+              style={{ color: 'var(--rover-text)' }}
+            >
               Retrofit Studio
+              {headerTitle && (
+                <span style={{ color: 'var(--rover-text-tertiary)' }}> · {headerTitle}</span>
+              )}
             </h1>
             <p className="text-[12px]" style={{ color: 'var(--rover-text-tertiary)' }}>
-              Analyze a single part instantly or upload a BOM · lifecycle · replacements · ROI
+              Pick a part — Rover compares it against the closest replacement and
+              flags every spec delta.
             </p>
           </div>
         </div>
+        {hasActiveSession && (
+          <button
+            onClick={handleNewAnalysis}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-rover-accent hover:bg-rover-accent-hover text-white text-[12px] font-medium transition-colors shrink-0"
+          >
+            <Plus size={12} />
+            New analysis
+          </button>
+        )}
       </div>
 
-      {/* Main layout: left content + right chat */}
+      {/* Layout: left content + right chat bubble */}
       <div className="grid grid-cols-1 lg:grid-cols-[1fr_340px] gap-4 items-start">
-        {/* Left content column */}
         <div className="space-y-4 min-w-0">
-          {/* Primary: Part number lookup */}
-          <PartLookup onPartFound={handlePartFound} onPartMissing={handlePartMissing} />
-
-          {/* Divider with "or" */}
-          {!showAnalysis && (
-            <div className="flex items-center gap-3">
-              <div className="flex-1 h-px" style={{ background: 'var(--rover-glass-border)' }} />
-              <span
-                className="text-[10px] font-semibold uppercase tracking-widest"
-                style={{ color: 'var(--rover-text-tertiary)' }}
-              >
-                or upload a full BOM
-              </span>
-              <div className="flex-1 h-px" style={{ background: 'var(--rover-glass-border)' }} />
-            </div>
-          )}
-
-          {/* Secondary: bulk BOM upload (always available) */}
-          <BOMUpload
-            onUploadComplete={handleUploadComplete}
-            uploadedFileName={uploaded ? 'plant_line_b_bom_2025.xlsx' : null}
-          />
-
-          {/* Review table — shown after BOM upload */}
-          {uploaded && !singlePartMode && (
-            <BOMReviewTable
-              items={mockBOMData}
-              onQuickView={(item) => setSelectedItemId(item.id)}
-              selectedId={selectedItemId}
+          {sessions.length > 0 && (
+            <SessionChips
+              sessions={sessions}
+              activeId={sessionId ?? null}
+              onSelect={(id) => navigate(`/retrofit/${id}`)}
             />
           )}
 
-          {/* Single-part analysis pulled into the flow */}
-          {showAnalysis && selectedItem && (
-            <>
-              {readiness && <ReadinessScore readiness={readiness} />}
-              <ComparisonCard item={selectedItem} />
-              {selectedItem.oldWiring && selectedItem.newWiring && (
-                <WiringComparisonTable item={selectedItem} />
-              )}
-              {selectedItem.roi && (
-                <ROIMetrics roi={selectedItem.roi} quantity={selectedItem.quantity} />
-              )}
-              {selectedItem.engineerNote && (
-                <EngineerNote
-                  note={selectedItem.engineerNote}
-                  confidence={selectedItem.confidence}
-                />
-              )}
-            </>
+          <PartLookup onSubmit={handleSubmit} isAnalyzing={isSending} />
+
+          <RetrofitProgress active={isSending} />
+
+          {error && (
+            <div className="flex items-start gap-2 px-4 py-3 rounded-xl bg-red-400/10 text-red-400 text-[12px]">
+              <AlertCircle size={13} className="shrink-0 mt-0.5" />
+              <span>{error.message}</span>
+            </div>
           )}
 
-          {/* Logic Converter always visible */}
-          <LogicConverterComingSoon />
+          {hasActiveSession ? (
+            <div className="space-y-4">
+              {turnsQuery.isLoading && (
+                <p
+                  className="text-[12px] text-center py-4"
+                  style={{ color: 'var(--rover-text-tertiary)' }}
+                >
+                  Loading history…
+                </p>
+              )}
+
+              {visiblePersisted.map((t) => (
+                <RetrofitAnalysis key={t.key} turn={t} />
+              ))}
+              {turns.map((t) => (
+                <RetrofitAnalysis key={t.key} turn={t} />
+              ))}
+
+              {!turnsQuery.isLoading &&
+                visiblePersisted.length === 0 &&
+                turns.length === 0 &&
+                !isSending && (
+                  <p
+                    className="text-[12px] text-center py-8"
+                    style={{ color: 'var(--rover-text-tertiary)' }}
+                  >
+                    Submit a part above to start the analysis.
+                  </p>
+                )}
+            </div>
+          ) : (
+            <>
+              <Divider label="or upload a full BOM" />
+              <BOMUpload onUploadComplete={() => {}} uploadedFileName={null} />
+              <LogicConverterComingSoon />
+            </>
+          )}
         </div>
 
-        {/* Right: context-locked chat */}
-        <div
-          className="lg:sticky lg:top-[80px]"
-          style={{ height: 'calc(100vh - 100px)' }}
-        >
-          <RetrofitChatBubble activeItem={selectedItem} />
+        <div className="lg:sticky lg:top-[80px]" style={{ height: 'calc(100vh - 100px)' }}>
+          <RetrofitChatBubble sessionId={sessionId ?? null} />
         </div>
       </div>
+    </div>
+  );
+}
+
+function Divider({ label }: { label: string }) {
+  return (
+    <div className="flex items-center gap-3">
+      <div className="flex-1 h-px" style={{ background: 'var(--rover-glass-border)' }} />
+      <span
+        className="text-[10px] font-semibold uppercase tracking-widest"
+        style={{ color: 'var(--rover-text-tertiary)' }}
+      >
+        {label}
+      </span>
+      <div className="flex-1 h-px" style={{ background: 'var(--rover-glass-border)' }} />
+    </div>
+  );
+}
+
+interface SessionChipsProps {
+  sessions: RetrofitSessionSummary[];
+  activeId: string | null;
+  onSelect: (id: string) => void;
+}
+
+function SessionChips({ sessions, activeId, onSelect }: SessionChipsProps) {
+  const recent = sessions.slice(0, 8);
+  return (
+    <div className="flex items-center gap-2 flex-wrap">
+      <span
+        className="inline-flex items-center gap-1 text-[10px] font-semibold uppercase tracking-widest"
+        style={{ color: 'var(--rover-text-tertiary)' }}
+      >
+        <MessageSquare size={10} />
+        Recent
+      </span>
+      {recent.map((s) => {
+        const active = s.session_id === activeId;
+        return (
+          <button
+            key={s.session_id}
+            onClick={() => onSelect(s.session_id)}
+            className="px-3 py-1.5 rounded-full text-[11px] font-medium transition-colors max-w-[220px] truncate"
+            style={{
+              background: active ? 'rgba(255, 107, 53, 0.16)' : 'var(--rover-surface)',
+              color: active ? 'var(--rover-accent)' : 'var(--rover-text-secondary)',
+              border: `1px solid ${active ? 'rgba(255, 107, 53, 0.4)' : 'var(--rover-glass-border)'}`,
+            }}
+            title={s.title ?? s.session_id}
+          >
+            {s.title ?? `Session ${s.session_id.slice(0, 6)}`}
+          </button>
+        );
+      })}
     </div>
   );
 }

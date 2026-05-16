@@ -11,6 +11,7 @@ import {
   Zap,
   ChevronRight,
   DollarSign,
+  Building2,
 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { useTheme } from '../../context/ThemeContext';
@@ -171,7 +172,14 @@ export function UserMenu() {
                   hasChevron
                   onClick={() => setView('settings')}
                 />
-                <MenuItem icon={BarChart3} label="Analytics" />
+                <MenuItem
+                  icon={BarChart3}
+                  label="Analytics"
+                  onClick={() => {
+                    setOpen(false);
+                    navigate('/analytics');
+                  }}
+                />
               </div>
 
               <div className="py-1 border-t" style={{ borderColor: 'var(--rover-glass-border)' }}>
@@ -234,9 +242,26 @@ export function UserMenu() {
 
           {view === 'settings' && (
             <SubView title="Settings" onBack={() => setView('main')}>
+              <button
+                onClick={() => {
+                  setOpen(false);
+                  setView('main');
+                  navigate('/settings/company-profile');
+                }}
+                className="w-full flex items-center justify-between px-4 py-2 transition-colors hover:bg-white/[0.06] text-left"
+              >
+                <div className="flex items-center gap-2.5">
+                  <Building2 size={14} style={{ color: 'var(--rover-text-secondary)' }} />
+                  <span className="text-[13px]" style={{ color: 'var(--rover-text)' }}>
+                    Company Profile
+                  </span>
+                </div>
+                <ChevronRight size={12} style={{ color: 'var(--rover-text-tertiary)' }} />
+              </button>
+
               <div
-                className="px-4 py-1.5 text-[10px] font-semibold uppercase tracking-widest"
-                style={{ color: 'var(--rover-text-tertiary)' }}
+                className="px-4 pt-3 pb-1.5 text-[10px] font-semibold uppercase tracking-widest border-t mt-1"
+                style={{ color: 'var(--rover-text-tertiary)', borderColor: 'var(--rover-glass-border)' }}
               >
                 Display Currency
               </div>

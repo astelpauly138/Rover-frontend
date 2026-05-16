@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useState, useCallback } from 'react';
+import { createContext, useContext, useEffect, useState, useCallback, useRef } from 'react';
 import type { Session, User } from '@supabase/supabase-js';
 import { supabase } from '../lib/supabase';
 import type { Database } from '../types/supabase';
@@ -45,52 +45,57 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     return data;
   }, []);
 
-  // Initial session load + auth state subscription
-  useEffect(() => {
-    let cancelled = false;
+  // Track the user-id whose profile we already fetched. Supabase fires both
+  // INITIAL_SESSION and (often) SIGNED_IN/TOKEN_REFRESHED on page load, and
+  // the old code path also did a manual getSession() — that combination
+  // produced 3 redundant GET /profiles calls per refresh. Comparing against
+  // this ref collapses them into one.
+  const lastFetchedUserIdRef = useRef<string | null>(null);
 
-    (async () => {
-      console.log('[DEBUG] Auth: calling getSession()');
-      const { data } = await supabase.auth.getSession();
-      console.log('[DEBUG] Auth: getSession resolved, has session?', !!data.session);
-      if (cancelled) return;
-      setSession(data.session);
-      setUser(data.session?.user ?? null);
-      if (data.session?.user) {
-        console.log('[DEBUG] Auth: fetching profile for', data.session.user.id);
-        const p = await fetchProfile(data.session.user.id);
-        console.log('[DEBUG] Auth: profile fetched, profile=', p);
-        if (!cancelled) setProfile(p);
-      }
-      console.log('[DEBUG] Auth: setting isLoading=false');
-      setIsLoading(false);
-    })();
+  // Auth state subscription. onAuthStateChange fires INITIAL_SESSION exactly
+  // once after subscribe (with whatever session the auth client restored, or
+  // null), so we no longer need a separate getSession() call — the listener
+  // is the single source of truth for both first-load and subsequent events.
+  useEffect(() => {
+    let mounted = true;
 
     const {
       data: { subscription },
     } = supabase.auth.onAuthStateChange((event, newSession) => {
-      console.log('[DEBUG] Auth: onAuthStateChange event=', event, 'has session?', !!newSession);
+      if (!mounted) return;
+
       setSession(newSession);
       setUser(newSession?.user ?? null);
-      // IMPORTANT: do NOT await supabase queries inside this callback —
-      // it deadlocks the auth client's internal lock. Fire-and-forget
-      // via setTimeout so the listener returns immediately.
-      if (newSession?.user) {
-        const userId = newSession.user.id;
-        setTimeout(() => {
-          console.log('[DEBUG] Auth: deferred fetching profile for', userId);
-          void fetchProfile(userId).then((p) => {
-            console.log('[DEBUG] Auth: deferred profile fetched=', p);
-            setProfile(p);
-          });
-        }, 0);
-      } else {
-        setProfile(null);
+
+      const newUserId = newSession?.user?.id ?? null;
+
+      // Only fetch the profile when the user actually changes. Token
+      // refreshes and duplicate INITIAL_SESSION/SIGNED_IN events leave the
+      // user-id the same, so we skip the network call.
+      if (newUserId !== lastFetchedUserIdRef.current) {
+        lastFetchedUserIdRef.current = newUserId;
+        if (newUserId) {
+          // Don't await supabase queries inside this callback — it deadlocks
+          // the auth client's internal lock. Defer via setTimeout(0).
+          setTimeout(() => {
+            void fetchProfile(newUserId).then((p) => {
+              if (mounted) setProfile(p);
+            });
+          }, 0);
+        } else {
+          setProfile(null);
+        }
+      }
+
+      // INITIAL_SESSION delivers the restored session (or null) — use it
+      // to flip the loading flag exactly once on first mount.
+      if (event === 'INITIAL_SESSION') {
+        setIsLoading(false);
       }
     });
 
     return () => {
-      cancelled = true;
+      mounted = false;
       subscription.unsubscribe();
     };
   }, [fetchProfile]);
@@ -136,7 +141,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const refreshProfile = useCallback(async () => {
     if (!user) return;
+    // Bypass the dedupe — caller explicitly wants a fresh fetch.
+    lastFetchedUserIdRef.current = null;
     const p = await fetchProfile(user.id);
+    lastFetchedUserIdRef.current = user.id;
     setProfile(p);
   }, [user, fetchProfile]);
 

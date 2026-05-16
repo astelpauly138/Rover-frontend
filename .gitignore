@@ -10,6 +10,7 @@ lerna-debug.log*
 node_modules
 dist
 dist-ssr
+.vite/
 *.local
 
 # Editor directories and files
@@ -28,5 +29,6 @@ dist-ssr
 .env
 
 # Python
-backend/venv/
-backend/.env/
+backend/
+__pycache__/
+*.pyc

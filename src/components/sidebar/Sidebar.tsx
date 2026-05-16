@@ -1,4 +1,4 @@
-import { Home, Package, Wrench } from 'lucide-react';
+import { Home, Package, Wrench, FolderKanban } from 'lucide-react';
 import { NavItem } from './NavItem';
 import { UserMenu } from './UserMenu';
 import logoIcon from '../../assets/Logo.png';
@@ -22,6 +22,7 @@ export function Sidebar() {
           <NavItem to="/" icon={Home} label="Home" exact />
           <NavItem to="/inventory" icon={Package} label="Inventory" />
           <NavItem to="/retrofit" icon={Wrench} label="Retrofit Studio" />
+          <NavItem to="/project-studio" icon={FolderKanban} label="Project Studio" />
         </nav>
 
         <UserMenu />

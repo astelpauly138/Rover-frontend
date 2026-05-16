@@ -1,4 +1,33 @@
-fastapi==0.115.12
-uvicorn==0.34.3
-supabase==2.13.0
-python-dotenv==1.1.0
+# Web framework
+fastapi==0.136.1
+uvicorn[standard]==0.46.0
+httpx[http2]==0.28.1
+pydantic==2.13.3
+# Multipart form parser — required by FastAPI's File/UploadFile (logo upload)
+python-multipart==0.0.18
+
+# Config
+python-dotenv==1.2.2
+
+# Auth (Supabase JWT verification — uses ES256, needs cryptography)
+PyJWT[crypto]==2.12.1
+
+# Rate limiting
+slowapi==0.1.9
+
+# Chatbot RAG: Supabase client + embedder/reranker (PyTorch underneath)
+supabase==2.29.0
+sentence-transformers==5.4.1
+
+# Pin numpy < 3 so torch+sentence-transformers stay compatible.
+numpy>=2.0,<3.0
+
+# Project Studio — LLM, RSS news, PDF rendering
+# (replaces the old server.cjs Node service on port 3001)
+anthropic==0.40.0
+feedparser==6.0.11
+playwright==1.49.1
+
+# Markdown → HTML pipeline (markdown_to_pdf.py — paginated PDF generator)
+markdown==3.7
+beautifulsoup4==4.12.3

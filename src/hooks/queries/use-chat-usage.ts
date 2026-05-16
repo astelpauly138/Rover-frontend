@@ -16,13 +16,21 @@ interface ChatUsageResult {
   unlimited: boolean;
 }
 
+function todayUtc(): string {
+  return new Date().toISOString().slice(0, 10);
+}
+
 async function fetchTodayUsage(userId: string): Promise<{ used: number }> {
-  const today = new Date().toISOString().slice(0, 10);
+  // The table was renamed from `chat_usage` → `usage` in migration 0011,
+  // and a `type` column distinguishes Ask Rover vs Project Studio tokens.
+  // This hook drives the "Today" card for the chatbot quota, so we filter
+  // to type='ask_rover'. (Use a separate hook for project_studio totals.)
   const { data, error } = await supabase
-    .from('chat_usage')
+    .from('usage')
     .select('prompt_tokens, completion_tokens')
     .eq('user_id', userId)
-    .eq('date', today)
+    .eq('date', todayUtc())
+    .eq('type', 'ask_rover')
     .maybeSingle();
   if (error) throw error;
   return {
@@ -38,7 +46,8 @@ export function useChatUsage(): ChatUsageResult & { isLoading: boolean } {
   const limit = unlimited ? Infinity : PLAN_LIMITS[plan];
 
   const { data, isLoading } = useQuery({
-    queryKey: ['chat_usage', user?.id, new Date().toISOString().slice(0, 10)],
+    // Date is part of the key so a midnight rollover refetches automatically.
+    queryKey: ['chat_usage', user?.id, todayUtc()],
     queryFn: () => fetchTodayUsage(user!.id),
     enabled: Boolean(user) && !unlimited,
     staleTime: 30_000,

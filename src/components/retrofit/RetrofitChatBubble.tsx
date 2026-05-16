@@ -1,102 +1,71 @@
-import { useState, useEffect, useRef, useMemo } from 'react';
-import { Link } from 'react-router-dom';
-import { ArrowUp, Bot, Lock, Replace, AlertCircle, Sparkles } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import ReactMarkdown from 'react-markdown';
+import remarkGfm from 'remark-gfm';
+import { ArrowUp, Bot, Lock, AlertCircle } from 'lucide-react';
 import { glassCardStyle } from '../../styles/glass';
-import { useAskRover, type AskRoverContext } from '../../hooks/use-ask-rover';
-import type { BOMItem } from '../../data/retrofit';
+import {
+  useChatMessages,
+  useChatSend,
+  type ChatMessage,
+} from '../../hooks/use-chat';
 
 interface RetrofitChatBubbleProps {
-  activeItem: BOMItem | null;
+  /** Active retrofit session_id — chat messages are pinned to it. */
+  sessionId: string | null;
 }
 
-export function RetrofitChatBubble({ activeItem }: RetrofitChatBubbleProps) {
+export function RetrofitChatBubble({ sessionId }: RetrofitChatBubbleProps) {
+  // Remount on session switch so optimistic + history reset cleanly.
+  return <ChatPanel key={sessionId ?? 'no-session'} sessionId={sessionId} />;
+}
+
+function ChatPanel({ sessionId }: { sessionId: string | null }) {
   const [input, setInput] = useState('');
   const scrollRef = useRef<HTMLDivElement | null>(null);
 
-  // Build the retrofit context (or fall back to general when nothing selected).
-  const context = useMemo(() => {
-    if (
-      activeItem &&
-      activeItem.recommendedPartNumber &&
-      activeItem.recommendedName
-    ) {
-      return {
-        kind: 'retrofit' as const,
-        retrofit: {
-          oldPart: {
-            partNumber: activeItem.originalPartNumber,
-            name: activeItem.originalName,
-            manufacturer: activeItem.manufacturer,
-          },
-          newPart: {
-            partNumber: activeItem.recommendedPartNumber,
-            name: activeItem.recommendedName,
-            manufacturer: activeItem.recommendedManufacturer ?? undefined,
-          },
-        },
-      };
-    }
-    return { kind: 'general' as const };
-  }, [activeItem]);
-
-  const initialGreeting = activeItem
-    ? `I'm locked to the migration from ${activeItem.originalPartNumber} → ${activeItem.recommendedPartNumber ?? 'N/A'}. Ask me about wiring, program migration, cabinet fit, or procurement.`
-    : 'Select a part in the review table to lock context. I can help with wiring, program migration, cabinet fit, and procurement.';
-
-  // The hook keeps history per its lifetime; remount when the active item
-  // changes so the greeting + memory match the new context.
-  const key = activeItem?.id ?? 'no-item';
-  return (
-    <ChatPanel
-      key={key}
-      activeItem={activeItem}
-      input={input}
-      setInput={setInput}
-      scrollRef={scrollRef}
-      context={context}
-      initialGreeting={initialGreeting}
-    />
-  );
-}
-
-// Inner component so the `key` strategy above triggers a fresh hook state.
-function ChatPanel({
-  activeItem,
-  input,
-  setInput,
-  scrollRef,
-  context,
-  initialGreeting,
-}: {
-  activeItem: BOMItem | null;
-  input: string;
-  setInput: (s: string) => void;
-  scrollRef: React.MutableRefObject<HTMLDivElement | null>;
-  context: AskRoverContext;
-  initialGreeting: string;
-}) {
-  const { messages, send, isStreaming, error } = useAskRover({
-    context,
-    initialGreeting,
+  // POST /chat with type='retrofit_chat' and the retrofit session_id.
+  const { send, isSending, error, optimistic } = useChatSend({
+    sessionId,
+    type: 'retrofit_chat',
   });
+
+  // Load existing retrofit_chat history for this session (after a reload).
+  const messagesQuery = useChatMessages(sessionId, 'retrofit_chat');
+  const persisted = messagesQuery.data ?? [];
+
+  // Render persisted history first, then any optimistic turns sent in this
+  // mount that aren't already covered by the persisted refetch.
+  const messages: ChatMessage[] = useMemo(() => {
+    if (optimistic.length === 0) return persisted;
+    if (persisted.length >= optimistic.length) return persisted;
+    return [...persisted, ...optimistic.slice(persisted.length)];
+  }, [persisted, optimistic]);
 
   useEffect(() => {
     if (scrollRef.current) {
       scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
     }
-  }, [messages, scrollRef]);
+  }, [messages.length, isSending]);
 
-  const canSend = !isStreaming && !!activeItem && error?.code !== 'quota';
+  const canSend = !isSending && Boolean(sessionId);
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!input.trim() || !canSend) return;
-    void send(input);
+    const text = input;
     setInput('');
+    await send(text);
   };
 
+  const showWaitingDots =
+    isSending && messages[messages.length - 1]?.role === 'user';
+
   return (
-    <div className="rounded-2xl overflow-hidden flex flex-col h-full" style={glassCardStyle}>
+    <div
+      className="rounded-2xl overflow-hidden flex flex-col h-full"
+      style={glassCardStyle}
+    >
+      {/* Header */}
       <div
         className="px-4 py-3 flex items-start gap-2.5 shrink-0"
         style={{ borderBottom: '1px solid var(--rover-glass-border)' }}
@@ -106,91 +75,197 @@ function ChatPanel({
         </div>
         <div className="flex-1 min-w-0">
           <div className="flex items-center gap-1.5">
-            <span className="text-[13px] font-medium" style={{ color: 'var(--rover-text)' }}>
+            <span
+              className="text-[13px] font-medium"
+              style={{ color: 'var(--rover-text)' }}
+            >
               Ask Rover
             </span>
             <div className="flex items-center gap-1 px-1.5 py-[1px] rounded-full bg-rover-accent/10">
               <Lock size={8} className="text-rover-accent" />
               <span className="text-[9px] font-semibold text-rover-accent uppercase tracking-wider">
-                Migration
+                Retrofit chat
               </span>
             </div>
           </div>
-          {activeItem ? (
-            <div className="flex items-center gap-1 mt-0.5">
-              <Replace size={9} style={{ color: 'var(--rover-text-tertiary)' }} />
-              <span
-                className="text-[10px] font-mono truncate"
-                style={{ color: 'var(--rover-text-tertiary)' }}
-              >
-                {activeItem.originalPartNumber} → {activeItem.recommendedPartNumber}
-              </span>
-            </div>
+          {sessionId ? (
+            <span
+              className="text-[10px] font-mono"
+              style={{ color: 'var(--rover-text-tertiary)' }}
+            >
+              session {sessionId.slice(0, 8)}…
+            </span>
           ) : (
-            <span className="text-[10px]" style={{ color: 'var(--rover-text-tertiary)' }}>
-              No context selected
+            <span
+              className="text-[10px]"
+              style={{ color: 'var(--rover-text-tertiary)' }}
+            >
+              Analyze a part to start chatting
             </span>
           )}
         </div>
       </div>
 
+      {/* Messages */}
       <div ref={scrollRef} className="flex-1 px-4 py-3 space-y-2.5 overflow-y-auto">
+        {!sessionId && (
+          <p
+            className="text-[12px] text-center pt-8 leading-relaxed"
+            style={{ color: 'var(--rover-text-tertiary)' }}
+          >
+            Once you submit a retrofit query, you can chat here about wiring,
+            programming, panel fit, procurement — anything anchored to that
+            retrofit session.
+          </p>
+        )}
+
+        {sessionId &&
+          messages.length === 0 &&
+          !isSending &&
+          !messagesQuery.isLoading && (
+            <p
+              className="text-[12px] text-center pt-8 leading-relaxed"
+              style={{ color: 'var(--rover-text-tertiary)' }}
+            >
+              Ask anything about this retrofit. Replies stay pinned to the
+              same session.
+            </p>
+          )}
+
         {messages.map((msg, i) => {
-          const isLast = i === messages.length - 1;
-          const isStreamingThis = isStreaming && isLast && msg.role === 'assistant';
+          const isUser = msg.role === 'user';
           return (
-            <div key={i} className={`flex ${msg.role === 'user' ? 'justify-end' : 'justify-start'}`}>
+            <div
+              key={msg.id ?? `pending-${i}`}
+              className={`flex ${isUser ? 'justify-end' : 'justify-start'}`}
+            >
               <div
-                className={`max-w-[85%] rounded-2xl px-3.5 py-2 text-[12px] leading-relaxed whitespace-pre-wrap ${
-                  msg.role === 'user' ? 'bg-rover-accent text-white' : ''
+                className={`max-w-[85%] rounded-2xl px-3.5 py-2 text-[12px] leading-relaxed ${
+                  isUser ? 'whitespace-pre-wrap' : 'chat-md'
                 }`}
                 style={
-                  msg.role === 'assistant'
-                    ? { background: 'var(--rover-surface)', color: 'var(--rover-text-secondary)' }
-                    : undefined
+                  isUser
+                    ? { background: 'var(--rover-accent)', color: 'white' }
+                    : { background: 'var(--rover-surface)', color: 'var(--rover-text)' }
                 }
               >
-                {msg.content}
-                {isStreamingThis && (
-                  <span
-                    className="inline-block w-1.5 h-3 align-middle ml-0.5 animate-pulse"
-                    style={{ background: 'var(--rover-text-tertiary)' }}
-                  />
+                {isUser ? (
+                  msg.content
+                ) : (
+                  <ReactMarkdown
+                    remarkPlugins={[remarkGfm]}
+                    components={{
+                      p: ({ children }) => (
+                        <p className="my-1.5 first:mt-0 last:mb-0">{children}</p>
+                      ),
+                      ul: ({ children }) => (
+                        <ul className="list-disc pl-4 my-1.5 space-y-0.5">{children}</ul>
+                      ),
+                      ol: ({ children }) => (
+                        <ol className="list-decimal pl-4 my-1.5 space-y-0.5">{children}</ol>
+                      ),
+                      li: ({ children }) => <li className="leading-snug">{children}</li>,
+                      strong: ({ children }) => (
+                        <strong className="font-semibold">{children}</strong>
+                      ),
+                      em: ({ children }) => <em className="italic">{children}</em>,
+                      code: ({ children }) => (
+                        <code
+                          className="px-1 py-0.5 rounded text-[11px] font-mono"
+                          style={{ background: 'var(--rover-glass)' }}
+                        >
+                          {children}
+                        </code>
+                      ),
+                      pre: ({ children }) => (
+                        <pre
+                          className="my-2 p-2 rounded-md overflow-x-auto text-[11px] font-mono"
+                          style={{ background: 'var(--rover-glass)' }}
+                        >
+                          {children}
+                        </pre>
+                      ),
+                      a: ({ children, href }) => (
+                        <a
+                          href={href}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="underline text-rover-accent"
+                        >
+                          {children}
+                        </a>
+                      ),
+                      h1: ({ children }) => (
+                        <h3 className="text-[13px] font-semibold mt-2 mb-1">{children}</h3>
+                      ),
+                      h2: ({ children }) => (
+                        <h3 className="text-[13px] font-semibold mt-2 mb-1">{children}</h3>
+                      ),
+                      h3: ({ children }) => (
+                        <h4 className="text-[12px] font-semibold mt-2 mb-1">{children}</h4>
+                      ),
+                      hr: () => (
+                        <hr
+                          className="my-2"
+                          style={{ borderColor: 'var(--rover-glass-border)' }}
+                        />
+                      ),
+                      table: ({ children }) => (
+                        <div className="overflow-x-auto my-2">
+                          <table className="text-[11px] border-collapse">{children}</table>
+                        </div>
+                      ),
+                      th: ({ children }) => (
+                        <th
+                          className="text-left px-2 py-1 font-semibold"
+                          style={{ borderBottom: '1px solid var(--rover-glass-border)' }}
+                        >
+                          {children}
+                        </th>
+                      ),
+                      td: ({ children }) => (
+                        <td
+                          className="px-2 py-1 align-top"
+                          style={{ borderBottom: '1px solid var(--rover-glass-border)' }}
+                        >
+                          {children}
+                        </td>
+                      ),
+                    }}
+                  >
+                    {msg.content}
+                  </ReactMarkdown>
                 )}
               </div>
             </div>
           );
         })}
 
+        {showWaitingDots && (
+          <div className="flex justify-start">
+            <div
+              className="px-3.5 py-2 rounded-2xl flex items-center gap-1"
+              style={{ background: 'var(--rover-surface)' }}
+            >
+              <Dot delay={0} />
+              <Dot delay={150} />
+              <Dot delay={300} />
+            </div>
+          </div>
+        )}
+
         {error && (
           <div
-            className="flex flex-col gap-1.5 px-3 py-2.5 rounded-xl text-[12px]"
-            style={{
-              background:
-                error.code === 'quota'
-                  ? 'rgba(255, 214, 10, 0.08)'
-                  : 'rgba(255, 69, 58, 0.08)',
-              color: error.code === 'quota' ? '#ffd60a' : '#ff453a',
-            }}
+            className="flex items-start gap-2 px-3 py-2 rounded-xl text-[12px]"
+            style={{ background: 'rgba(255, 69, 58, 0.08)', color: '#ff453a' }}
           >
-            <div className="flex items-start gap-2">
-              <AlertCircle size={13} className="shrink-0 mt-0.5" />
-              <span>{error.message}</span>
-            </div>
-            {error.code === 'quota' && (
-              <Link
-                to="/plans"
-                className="inline-flex items-center gap-1 self-start mt-0.5 text-[11px] font-medium"
-                style={{ color: '#5ab0ff' }}
-              >
-                <Sparkles size={11} />
-                View premium plans →
-              </Link>
-            )}
+            <AlertCircle size={13} className="shrink-0 mt-0.5" />
+            <span>{error.message}</span>
           </div>
         )}
       </div>
 
+      {/* Input */}
       <form
         onSubmit={handleSubmit}
         className="px-3 py-2.5 flex gap-2 items-center shrink-0"
@@ -201,11 +276,11 @@ function ChatPanel({
           value={input}
           onChange={(e) => setInput(e.target.value)}
           placeholder={
-            !activeItem
-              ? 'Select a part first...'
-              : isStreaming
-                ? 'Rover is typing…'
-                : 'Ask about this migration...'
+            !sessionId
+              ? 'Run a retrofit query first…'
+              : isSending
+                ? 'Rover is thinking…'
+                : 'Ask Rover…'
           }
           disabled={!canSend}
           className="flex-1 px-3.5 py-[6px] rounded-full text-[12px] focus:outline-none transition-all disabled:opacity-50"
@@ -223,3 +298,11 @@ function ChatPanel({
   );
 }
 
+function Dot({ delay }: { delay: number }) {
+  return (
+    <span
+      className="w-1.5 h-1.5 rounded-full animate-pulse"
+      style={{ background: 'var(--rover-text-tertiary)', animationDelay: `${delay}ms` }}
+    />
+  );
+}

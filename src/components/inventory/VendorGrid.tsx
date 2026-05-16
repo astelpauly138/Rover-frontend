@@ -25,20 +25,36 @@ export function VendorGrid({ search }: VendorGridProps) {
         <Link
           key={m.id}
           to={`/inventory/vendor/${m.id}`}
-          className="group flex items-center justify-between rounded-2xl transition-all duration-200 px-4 py-3"
+          className="group flex items-start justify-between rounded-2xl transition-all duration-200 px-4 py-3"
           style={glassCardStyle}
         >
-          <div className="flex items-center gap-3 min-w-0">
+          <div className="flex items-start gap-3 min-w-0">
             <div
-              className="w-8 h-8 rounded-xl flex items-center justify-center shrink-0"
+              className="w-8 h-8 rounded-xl flex items-center justify-center shrink-0 mt-0.5"
               style={{ background: 'var(--rover-surface)' }}
             >
               <Building2 size={15} style={{ color: 'var(--rover-text-tertiary)' }} />
             </div>
-            <h3 className="text-[13px] font-medium" style={{ color: 'var(--rover-text)' }}>{m.name}</h3>
+            <div className="min-w-0">
+              <h3 className="text-[13px] font-medium" style={{ color: 'var(--rover-text)' }}>
+                {m.name}
+              </h3>
+              {m.top_categories?.length > 0 && (
+                <p
+                  className="text-[11px] mt-0.5 truncate"
+                  style={{ color: 'var(--rover-text-tertiary)' }}
+                  title={m.top_categories.join(' · ')}
+                >
+                  {m.top_categories.join(' · ')}
+                </p>
+              )}
+            </div>
           </div>
-          <div className="flex items-center gap-2 shrink-0 ml-3">
-            <span className="text-[12px] tabular-nums" style={{ color: 'var(--rover-text-tertiary)' }}>
+          <div className="flex items-center gap-2 shrink-0 ml-3 mt-1">
+            <span
+              className="text-[12px] tabular-nums"
+              style={{ color: 'var(--rover-text-tertiary)' }}
+            >
               {m.product_count} products
             </span>
             <ChevronRight size={14} style={{ color: 'var(--rover-text-tertiary)' }} />
@@ -46,7 +62,10 @@ export function VendorGrid({ search }: VendorGridProps) {
         </Link>
       ))}
       {filtered.length === 0 && (
-        <div className="col-span-full text-center py-10 text-[13px]" style={{ color: 'var(--rover-text-tertiary)' }}>
+        <div
+          className="col-span-full text-center py-10 text-[13px]"
+          style={{ color: 'var(--rover-text-tertiary)' }}
+        >
           No manufacturers found
         </div>
       )}

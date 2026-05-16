@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { env } from '../config/env';
+import { authHeaders, fetchAuthed } from '../lib/api';
 import { useAuth } from '../context/AuthContext';
 
 export type ChatRole = 'user' | 'assistant';
+export type ChatType = 'chat' | 'retrofit_chat';
 
 export interface ChatMessage {
   id?: number;
@@ -44,14 +46,8 @@ export interface ChatSendError {
   message: string;
 }
 
-const CHAT_ENDPOINT = `${env.chatbotApiUrl}/chat`;
 const API_BASE = env.apiUrl;
-
-async function fetchJson<T>(url: string): Promise<T> {
-  const res = await fetch(url);
-  if (!res.ok) throw new Error(`API error: ${res.status}`);
-  return res.json();
-}
+const CHAT_ENDPOINT = `${API_BASE}/chat`;
 
 // ---------------------------------------------------------------------------
 // Query: sessions list (via Rover App backend)
@@ -62,9 +58,7 @@ export function useChatSessions() {
   return useQuery({
     queryKey: ['chat_sessions', user?.id],
     queryFn: () =>
-      fetchJson<ChatSessionSummary[]>(
-        `${API_BASE}/api/chat/sessions/${user!.id}`,
-      ),
+      fetchAuthed<ChatSessionSummary[]>(`${API_BASE}/api/chat/sessions`),
     enabled: Boolean(user),
     staleTime: 10_000,
   });
@@ -74,13 +68,13 @@ export function useChatSessions() {
 // Query: messages for a specific session (via Rover App backend)
 // ---------------------------------------------------------------------------
 
-export function useChatMessages(sessionId: string | null) {
+export function useChatMessages(sessionId: string | null, type: ChatType = 'chat') {
   const { user } = useAuth();
   return useQuery({
-    queryKey: ['chat_messages', user?.id, sessionId],
+    queryKey: ['chat_messages', user?.id, sessionId, type],
     queryFn: () =>
-      fetchJson<ChatMessage[]>(
-        `${API_BASE}/api/chat/sessions/${user!.id}/${encodeURIComponent(sessionId!)}`,
+      fetchAuthed<ChatMessage[]>(
+        `${API_BASE}/api/chat/sessions/${encodeURIComponent(sessionId!)}?type=${type}`,
       ),
     enabled: Boolean(user) && Boolean(sessionId),
     staleTime: 5_000,
@@ -94,6 +88,8 @@ export function useChatMessages(sessionId: string | null) {
 interface UseChatSendArgs {
   /** When null, the next send creates a brand-new session on the server. */
   sessionId: string | null;
+  /** 'chat' for the main chatbot, 'retrofit_chat' for the retrofit follow-up bubble. */
+  type?: ChatType;
 }
 
 export interface SendResult {
@@ -120,7 +116,7 @@ interface UseChatSendResult {
   resetOptimistic: () => void;
 }
 
-export function useChatSend({ sessionId }: UseChatSendArgs): UseChatSendResult {
+export function useChatSend({ sessionId, type = 'chat' }: UseChatSendArgs): UseChatSendResult {
   const { user } = useAuth();
   const queryClient = useQueryClient();
   const [isSending, setIsSending] = useState(false);
@@ -157,19 +153,20 @@ export function useChatSend({ sessionId }: UseChatSendArgs): UseChatSendResult {
 
       try {
         // Backend treats an omitted/null session_id as "create new session".
+        // user_id is NOT sent — backend derives it from the JWT (defends IDOR).
         const body: Record<string, unknown> = {
           message: trimmed,
-          user_id: user.id,
           candidate_pool: 20,
           top_k: 5,
           show_reasoning: false,
+          type,
         };
         if (sessionId) body.session_id = sessionId;
 
         const res = await fetch(CHAT_ENDPOINT, {
           method: 'POST',
           headers: {
-            accept: 'application/json',
+            ...(await authHeaders()),
             'Content-Type': 'application/json',
           },
           body: JSON.stringify(body),
@@ -214,7 +211,7 @@ export function useChatSend({ sessionId }: UseChatSendArgs): UseChatSendResult {
 
         // Refresh persisted data so the sidebar reflects new sessions/titles.
         queryClient.invalidateQueries({
-          queryKey: ['chat_messages', user.id, data.session_id],
+          queryKey: ['chat_messages', user.id, data.session_id, type],
         });
         queryClient.invalidateQueries({ queryKey: ['chat_sessions', user.id] });
 
@@ -233,7 +230,7 @@ export function useChatSend({ sessionId }: UseChatSendArgs): UseChatSendResult {
         setIsSending(false);
       }
     },
-    [isSending, user, sessionId, queryClient],
+    [isSending, user, sessionId, type, queryClient],
   );
 
   return {

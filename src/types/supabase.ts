@@ -1,13 +1,12 @@
 /**
- * Supabase database types. Mirror of `supabase/schema.sql`.
- * Regenerate with `npx supabase gen types typescript` once CLI is installed,
+ * Supabase database types — mirrors `supabase/schema.sql`.
+ * Regenerate with `npx supabase gen types typescript` once CLI is set up,
  * or update by hand when the schema changes.
  */
 
-import type { TechSpec, ProductLifecycle } from './index';
-
 export type Plan = 'free' | 'premium';
 export type Role = 'user' | 'admin';
+export type Lifecycle = 'active' | 'end-of-life' | 'discontinued' | 'unknown';
 
 export type Json =
   | string
@@ -33,41 +32,98 @@ export interface Database {
         Args: { email: string };
         Returns: boolean;
       };
+      get_homepage_stats: {
+        Args: Record<string, never>;
+        Returns: { product_count: number; vendor_count: number; category_count: number };
+      };
+      get_manufacturers_with_counts: {
+        Args: Record<string, never>;
+        Returns: {
+          id: string;
+          name: string;
+          product_count: number;
+          top_categories: string[];
+        }[];
+      };
+      get_categories_with_counts: {
+        Args: Record<string, never>;
+        Returns: { id: string; name: string; product_count: number }[];
+      };
+      get_categories_by_manufacturer: {
+        Args: { p_manufacturer_id: string };
+        Returns: {
+          id: string;
+          name: string;
+          description: string | null;
+          product_count: number;
+        }[];
+      };
+      get_chat_sessions: {
+        Args: { p_user_id: string };
+        Returns: { session_id: string; title: string | null; last_at: string }[];
+        // session_id is `text` in chat_messages, not uuid
+      };
+      get_catalog_overview: {
+        Args: Record<string, never>;
+        Returns: {
+          product_count: number;
+          manufacturers: { id: string; name: string }[];
+          categories: { id: string; name: string }[];
+        };
+      };
+      search_products_trgm: {
+        Args: { p_query: string; p_limit?: number };
+        Returns: {
+          id: string;
+          manufacturer_part_number: string;
+          name: string;
+          manufacturer_id: string;
+          category_id: string;
+          description: string | null;
+          lifecycle: Lifecycle;
+          price: number | null;
+          currency: 'USD' | 'EUR' | 'AED' | null;
+          in_stock: boolean;
+          similarity: number;
+        }[];
+      };
     };
     Enums: Record<string, never>;
     CompositeTypes: Record<string, never>;
     Tables: {
-      vendors: {
+      manufacturers: {
         Row: {
           id: string;
+          slug: string;
           name: string;
-          description: string | null;
-          accent_color: string | null;
+          country: string | null;
+          website: string | null;
           created_at: string;
         };
         Insert: {
-          id: string;
+          id?: string;
+          slug: string;
           name: string;
-          description?: string | null;
-          accent_color?: string | null;
+          country?: string | null;
+          website?: string | null;
         };
-        Update: Partial<Database['public']['Tables']['vendors']['Insert']>;
+        Update: Partial<Database['public']['Tables']['manufacturers']['Insert']>;
         Relationships: [];
       };
       categories: {
         Row: {
           id: string;
+          slug: string;
           name: string;
           description: string | null;
-          icon: string | null;
           sort_order: number;
           created_at: string;
         };
         Insert: {
-          id: string;
+          id?: string;
+          slug: string;
           name: string;
           description?: string | null;
-          icon?: string | null;
           sort_order?: number;
         };
         Update: Partial<Database['public']['Tables']['categories']['Insert']>;
@@ -76,32 +132,45 @@ export interface Database {
       products: {
         Row: {
           id: string;
-          name: string;
-          part_number: string;
-          vendor_id: string;
+          manufacturer_id: string;
           category_id: string;
+          manufacturer_part_number: string;
+          name: string;
           description: string | null;
-          specs: TechSpec[];
-          in_stock: boolean;
-          tags: string[];
+          series: string | null;
+          family: string | null;
+          specifications: Record<string, string> | null;
+          lifecycle: Lifecycle;
           price: number | null;
-          price_currency: 'USD' | 'EUR' | 'AED' | null;
-          lifecycle: ProductLifecycle;
+          currency: 'USD' | 'EUR' | 'AED' | null;
+          in_stock: boolean;
+          source: string | null;
+          source_url: string | null;
+          image_url: string | null;
+          datasheet_url: string | null;
+          scraped_at: string | null;
           created_at: string;
+          updated_at: string;
         };
         Insert: {
-          id: string;
-          name: string;
-          part_number: string;
-          vendor_id: string;
+          id?: string;
+          manufacturer_id: string;
           category_id: string;
+          manufacturer_part_number: string;
+          name: string;
           description?: string | null;
-          specs?: TechSpec[];
-          in_stock?: boolean;
-          tags?: string[];
+          series?: string | null;
+          family?: string | null;
+          specifications?: Record<string, string> | null;
+          lifecycle?: Lifecycle;
           price?: number | null;
-          price_currency?: 'USD' | 'EUR' | 'AED' | null;
-          lifecycle: ProductLifecycle;
+          currency?: 'USD' | 'EUR' | 'AED' | null;
+          in_stock?: boolean;
+          source?: string | null;
+          source_url?: string | null;
+          image_url?: string | null;
+          datasheet_url?: string | null;
+          scraped_at?: string | null;
         };
         Update: Partial<Database['public']['Tables']['products']['Insert']>;
         Relationships: [];
@@ -177,6 +246,7 @@ export interface Database {
           session_id: string;
           role: 'user' | 'assistant';
           content: string;
+          title: string | null;
           created_at: string;
         };
         Insert: {
@@ -185,6 +255,7 @@ export interface Database {
           session_id: string;
           role: 'user' | 'assistant';
           content: string;
+          title?: string | null;
           created_at?: string;
         };
         Update: Partial<Database['public']['Tables']['chat_messages']['Insert']>;
@@ -198,7 +269,7 @@ export interface Database {
           original_name: string;
           manufacturer: string | null;
           quantity: number;
-          lifecycle: ProductLifecycle;
+          lifecycle: Lifecycle;
           recommended_part_number: string | null;
           recommended_name: string | null;
           recommended_product_id: string | null;
@@ -218,7 +289,7 @@ export interface Database {
           original_name: string;
           manufacturer?: string | null;
           quantity?: number;
-          lifecycle: ProductLifecycle;
+          lifecycle: Lifecycle;
           recommended_part_number?: string | null;
           recommended_name?: string | null;
           recommended_product_id?: string | null;

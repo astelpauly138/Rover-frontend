@@ -39,9 +39,6 @@ function extractScreenSize(product: Product): string | null {
 }
 
 function extractTouchType(product: Product): string | null {
-  if (product.tags.includes('multi-touch')) return 'Multi-touch';
-  if (product.tags.includes('single-touch')) return 'Single-touch';
-
   for (const spec of product.specs) {
     const val = spec.value.toLowerCase();
     if (val.includes('multi-touch') || val.includes('multi-finger')) return 'Multi-touch';
@@ -51,8 +48,11 @@ function extractTouchType(product: Product): string | null {
 }
 
 function extractFormFactor(product: Product): string | null {
-  if (product.tags.includes('built-in')) return 'Built-in';
-  if (product.tags.includes('mounting-arm')) return 'Mounting arm';
+  for (const spec of product.specs) {
+    const val = spec.value.toLowerCase();
+    if (val.includes('built-in') || val.includes('built in')) return 'Built-in';
+    if (val.includes('mounting arm') || val.includes('mounting-arm')) return 'Mounting arm';
+  }
   return null;
 }
 
@@ -200,33 +200,3 @@ function FilterDropdown({ label, options, value, onChange }: FilterDropdownProps
   );
 }
 
-/**
- * Apply filters to a product array. Used by the parent component.
- */
-export function applyFilters(products: Product[], filters: FilterState): Product[] {
-  return products.filter((p) => {
-    if (filters.vendor && p.vendor !== filters.vendor) return false;
-
-    if (filters.screenSize) {
-      const size = extractScreenSize(p);
-      if (size !== filters.screenSize) return false;
-    }
-
-    if (filters.touchType) {
-      const touch = extractTouchType(p);
-      if (touch !== filters.touchType) return false;
-    }
-
-    if (filters.formFactor) {
-      const form = extractFormFactor(p);
-      if (form !== filters.formFactor) return false;
-    }
-
-    if (filters.lifecycle) {
-      const lc = extractLifecycle(p);
-      if (lc !== filters.lifecycle) return false;
-    }
-
-    return true;
-  });
-}

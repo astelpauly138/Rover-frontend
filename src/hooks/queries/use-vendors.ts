@@ -5,14 +5,19 @@ import { queryKeys } from './keys';
 import type { Vendor } from '../../types';
 
 async function fetchVendors(): Promise<Vendor[]> {
-  const { data, error } = await supabase.from('vendors').select('*').order('name');
+  // Production calls these "manufacturers"; the React layer keeps the older
+  // "vendor" naming for now to avoid touching every component.
+  const { data, error } = await supabase
+    .from('manufacturers')
+    .select('id,slug,name,country,website')
+    .order('name');
   if (error) throw error;
-  return data.map((row) => ({
+  return (data ?? []).map((row) => ({
     id: row.id,
     name: row.name,
-    description: row.description ?? '',
-    accentColor: row.accent_color ?? '#888888',
-    logo: getVendorLogo(row.id),
+    description: row.country ?? '',
+    accentColor: '#888888',
+    logo: getVendorLogo(row.slug),
   }));
 }
 
@@ -20,6 +25,7 @@ export function useVendors() {
   return useQuery({
     queryKey: queryKeys.vendors.list(),
     queryFn: fetchVendors,
+    staleTime: 10 * 60_000,
   });
 }
 
